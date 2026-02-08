@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Zubi PAT V16</title>
+    <style>
+        html, body { margin: 0; padding: 0; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; width: 100%; height: 100%; position: fixed; }
+        canvas { display: block; background: #111; }
+        #toolbar { position: absolute; bottom: 0; left: 0; width: 100%; height: 185px; background: rgba(10,10,10,0.98); border-top: 2px solid #444; z-index: 100; display: flex; flex-direction: column; align-items: center; }
+        .row { display: flex; gap: 4px; padding: 5px; overflow-x: auto; width: 95%; scrollbar-width: none; }
+        .tool { font-size: 13px; cursor: pointer; padding: 8px; background: #222; border-radius: 8px; color: white; min-width: 40px; border: 1px solid #444; white-space: nowrap; text-align: center; }
+        .tool.active { border: 2px solid yellow; background: #444; }
+        #compMenu, #subPopup, #paintOverlay { display: none; position: absolute; top: 5%; left: 5%; width: 90%; height: 85%; background: #222; border: 3px solid #555; z-index: 400; color: white; border-radius: 15px; flex-direction: column; align-items: center; padding: 10px; overflow-y: auto; }
+        #paintCanvas { background: white; border: 3px solid #777; touch-action: none; margin: 10px; }
+        .comp-btn { width: 90%; padding: 10px; margin: 4px; background: #333; border: 1px solid #777; color: white; border-radius: 8px; font-weight: bold; }
+        #notice { position: absolute; top: 20%; left: 10%; width: 80%; background: white; color: black; padding: 20px; border-radius: 10px; display: none; z-index: 500; border: 4px solid #0055ff; font-weight: bold; }
+    </style>
+</head><body>
+    <div id="notice"></div>
+    <div id="paintOverlay">
+        <h3>🎨 83 (Do) PAT</h3>
+        <canvas id="paintCanvas" width="200" height="200"></canvas>
+        <div class="row" style="flex-wrap:wrap">
+            <button class="comp-btn" style="width:45%" onclick="savePat('prop')">PROP</button>
+            <button class="comp-btn" style="width:45%" onclick="savePat('actor')">ACTOR</button>
+            <button class="comp-btn" style="background:red" onclick="closePaint()">40 (Stop)</button>
+        </div>
+    </div>
+    <div id="compMenu">
+        <h3>+ Components</h3>
+        <button class="comp-btn" onclick="openSub('Physics')">Physics</button>
+        <button class="comp-btn" onclick="openSub('Collision')">Collision</button>
+        <button class="comp-btn" onclick="openSub('NoticeBoard')">NoticeBoard</button>
+        <button class="comp-btn" onclick="openSub('Respawn')">Respawn</button>
+        <button class="comp-btn" onclick="openSub('Stop')">Stop</button>
+        <button class="comp-btn" onclick="openSub('Timer')">Add Timer</button>
+        <button class="comp-btn" style="background:red" onclick="closeMenu()">Close</button>
+    </div>
+    <div id="subPopup">
+        <h3 id="subTitle">Setting</h3>
+        <div id="subContent"></div>
+        <button class="comp-btn" style="background:green" onclick="saveSub()">Save</button>
+    </div>
+    <div id="toolbar">
+        <div class="row" id="customLib"></div>
+        <div class="row">
+            <div class="tool" style="background:#0055ff" onclick="openPaint()">ADD PAT</div>
+            <div class="tool" onclick="setTool('EDIT', this)">EDIT PAT</div>
+            <div class="tool active" onclick="setTool('🚶', this)">🚶</div>
+            <div class="tool" onclick="setTool('🚩', this)">🚩</div>
+            <div class="tool" style="background:#600" onclick="setTool('🗑️', this)">🗑️</div>
+            <div class="tool" style="background:#080" onclick="startPlay()">Publish</div>
+        </div>
+    </div>
+    <canvas id="gameCanvas"></canvas><script>
+        const canvas = document.getElementById('gameCanvas'); const ctx = canvas.getContext('2d');
+        const pCanvas = document.getElementById('paintCanvas'); const pCtx = pCanvas.getContext('2d');
+        let games = [{ items: [], actor: {x:50, y:50, active: false, comps:{}} }];
+        let currentIndex = 0; let selectedTool = '🚶'; let editingItem = null; let customPats = []; let drawing = false;
+
+        function openPaint() { document.getElementById('paintOverlay').style.display = 'flex'; pCtx.fillStyle = 'white'; pCtx.fillRect(0,0,200,200); }
+        function closePaint() { document.getElementById('paintOverlay').style.display = 'none'; }
+        pCanvas.onpointerdown = () => drawing = true;
+        pCanvas.onpointerup = () => { drawing = false; pCtx.beginPath(); };
+        pCanvas.onpointermove = (e) => { if(!drawing) return; pCtx.lineWidth = 10; pCtx.lineCap = 'round'; pCtx.lineTo(e.offsetX, e.offsetY); pCtx.stroke(); pCtx.beginPath(); pCtx.moveTo(e.offsetX, e.offsetY); };
+
+        function savePat(type) {
+            const data = pCanvas.toDataURL(); const pat = { img: new Image(), type: type, id: 'c_'+Date.now() };
+            pat.img.src = data; customPats.push(pat);
+            const btn = document.createElement('div'); btn.className = 'tool'; btn.innerHTML = `<img src="${data}" width="25">`;
+            btn.onclick = () => { selectedTool = pat.id; document.querySelectorAll('.tool').forEach(x=>x.classList.remove('active')); btn.classList.add('active'); };
+            document.getElementById('customLib').appendChild(btn); closePaint();
+        }
+
+        function setTool(t, el) { selectedTool = t; document.querySelectorAll('.tool').forEach(x => x.classList.remove('active')); el.classList.add('active'); }
+        canvas.onpointerdown = (e) => {
+            const rect = canvas.getBoundingClientRect(); const x = e.clientX - rect.left - 20; const y = e.clientY - rect.top - 20; const g = games[currentIndex];
+            if (selectedTool === 'EDIT') {
+                editingItem = g.items.find(i => Math.abs(i.x - x) < 40) || (Math.abs(g.actor.x - x) < 40 ? g.actor : null);
+                if (editingItem) document.getElementById('compMenu').style.display = 'flex';
+            } else if (selectedTool === '🚶') { g.actor.x = x; g.actor.y = y; g.actor.active = true; g.actor.id="🚶"; }
+            else if (selectedTool === '🗑️') g.items = [];
+            else g.items.push({ x, y, t: selectedTool, comps: {} });
+        };
+
+        function openSub(type) {
+            const sub = document.getElementById('subPopup'); const cont = document.getElementById('subContent');
+            document.getElementById('subTitle').innerText = type; sub.style.display = 'flex';
+            if (type === 'NoticeBoard') cont.innerHTML = '<input id="val" placeholder="Type text...">';
+            else if (type === 'Timer') cont.innerHTML = '<select id="v2"><option>99 Timer</option><option>Stopwatch</option></select><input id="val" type="number" value="99">';
+            else cont.innerHTML = '<input id="val" placeholder="Value...">';
+        }
+        function saveSub() { editingItem.comps[document.getElementById('subTitle').innerText] = document.getElementById('val').value; document.getElementById('subPopup').style.display = 'none'; }
+        function closeMenu() { document.getElementById('compMenu').style.display = 'none'; }
+        
+        function startPlay() {
+            const g = games[currentIndex]; document.getElementById('toolbar').style.display = 'none';
+            // Simple play logic: if touched notice board item, show text
+            canvas.onpointerdown = (e) => {
+                const rect = canvas.getBoundingClientRect(); const x = e.clientX - rect.left - 20;
+                const hit = g.items.find(i => Math.abs(i.x - x) < 40 && i.comps.NoticeBoard);
+                if (hit) { const box = document.getElementById('notice'); box.innerText = hit.comps.NoticeBoard; box.style.display = 'block'; setTimeout(()=>box.style.display='none', 2000); }
+            };
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height); const g = games[currentIndex];
+            g.items.forEach(i => {
+                if(String(i.t).startsWith('c_')) { const p = customPats.find(cp => cp.id === i.t); if(p) ctx.drawImage(p.img, i.x, i.y, 40, 40); }
+                else { ctx.font = "40px Arial"; ctx.fillText(i.t, i.x, i.y + 30); }
+            });
+            if (g.actor.active) { ctx.font = "40px Arial"; ctx.fillText("🚶", g.actor.x, g.actor.y + 40); }
+            requestAnimationFrame(draw);
+        }
+        draw();
+    </script>
+</body>
+</html>
